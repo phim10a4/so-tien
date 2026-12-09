@@ -39,6 +39,10 @@ const CONFIG = {
       sheet: 'Vang',
       fields: { date: 'd', qty: 'n', price: 'n', accountId: 's', note: 's' },
     },
+    categories: {
+      sheet: 'DanhMuc',
+      fields: { kind: 's', name: 's', icon: 's', color: 's', sort: 'n', hidden: 'b' },
+    },
   },
 };
 
