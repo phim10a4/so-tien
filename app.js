@@ -7,7 +7,7 @@
 /* ============================ CONFIG ============================ */
 const CONFIG = {
   APP_NAME: 'Sổ Tiền',
-  VERSION: '1.1.1', // đổi cùng lúc với VERSION trong sw.js khi cập nhật code
+  VERSION: '1.1.2', // đổi cùng lúc với VERSION trong sw.js khi cập nhật code
   STORAGE_PREFIX: 'sotien.v1.',
   CURRENCY: 'đ',
   NUMBER_LOCALE: 'en-US', // 1,140,880đ như app cũ
@@ -17,6 +17,7 @@ const CONFIG = {
   DEFAULT_ACCOUNT_NAME: 'VCB',
   DEFAULT_SHARED_EXPENSE: true, // khoản chi mặc định là "Chung"
 
+  DEFAULT_VIEW_FILTER: 'shared', // Lịch & Báo cáo mặc định xem: 'shared' | 'personal' | 'all'
   AMOUNT_MAX_DIGITS: 12, // bàn phím số: tối đa 12 chữ số
   SUGGEST_MIN_CHARS: 1, // gõ bao nhiêu ký tự thì hiện gợi ý ghi chú
   SUGGEST_MAX: 5,
@@ -566,6 +567,7 @@ const periodBar = (label, act, extra = '') => `
     ${extra}
   </div>`;
 
+const FILTER_LABEL = { all: 'Tất cả', shared: 'Khoản chung', personal: 'Khoản riêng' };
 const filterSelect = (name, value) => `
   <label class="filter">
     <select data-change="${name}" aria-label="Lọc">
@@ -800,7 +802,7 @@ const Views = {
         <button class="icon-btn" data-act="openSearch" aria-label="Tìm kiếm">${icon('search')}</button>`,
       html: `
         ${periodBar(`${pad(mo)}/${y} <span>(01/${pad(mo)} - ${dim}/${pad(mo)})</span><label class="mpick">${icon('calendar')}<input type="month" value="${m}" data-change="lichPick" aria-label="Chọn tháng"></label>`, 'lichMonth')}
-        ${st.lichFilter !== 'all' ? `<div class="day-filter">Đang lọc: ${st.lichFilter === 'shared' ? 'chỉ khoản chung' : 'chỉ khoản riêng'} <button data-act="clearLichFilter">Bỏ lọc ${icon('x')}</button></div>` : ''}
+        ${st.lichFilter !== CONFIG.DEFAULT_VIEW_FILTER ? `<div class="day-filter">Đang xem: ${FILTER_LABEL[st.lichFilter]} <button data-act="clearLichFilter">Về ${FILTER_LABEL[CONFIG.DEFAULT_VIEW_FILTER].toLowerCase()} ${icon('x')}</button></div>` : ''}
         <div class="cal">
           <div class="ch">${['Th 2', 'Th 3', 'Th 4', 'Th 5', 'Th 6', 'Th 7', 'CN'].map((x) => `<div>${x}</div>`).join('')}</div>
           <div class="cg">${cells}</div>
@@ -1648,7 +1650,7 @@ const Actions = {
   // --- Lịch ---
   lichMonth(el) { App.state.lichMonth = shiftMonth(App.state.lichMonth, Number(el.dataset.k)); App.state.lichDay = null; App.refresh(); },
   pickDay(el) { App.state.lichDay = App.state.lichDay === el.dataset.d ? null : el.dataset.d; App.refresh(); },
-  clearLichFilter() { App.state.lichFilter = 'all'; App.refresh(); },
+  clearLichFilter() { App.state.lichFilter = CONFIG.DEFAULT_VIEW_FILTER; App.refresh(); },
 
   // --- Bàn phím số ---
   kpKey(el) { Keypad.press(el.dataset.v); },
@@ -2014,8 +2016,8 @@ const App = {
   route: { name: CONFIG.DEFAULT_ROUTE, arg: null },
   state: {
     entry: null,
-    lichMonth: thisMonth(), lichFilter: 'all', lichDay: null, search: null,
-    bcMode: 'month', bcMonth: thisMonth(), bcYear: String(new Date().getFullYear()), bcKind: 'expense', bcFilter: 'all',
+    lichMonth: thisMonth(), lichFilter: CONFIG.DEFAULT_VIEW_FILTER, lichDay: null, search: null,
+    bcMode: 'month', bcMonth: thisMonth(), bcYear: String(new Date().getFullYear()), bcKind: 'expense', bcFilter: CONFIG.DEFAULT_VIEW_FILTER,
     sharedMonth: thisMonth(),
     recon: {},
   },
