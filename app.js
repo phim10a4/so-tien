@@ -7,7 +7,7 @@
 /* ============================ CONFIG ============================ */
 const CONFIG = {
   APP_NAME: 'Sổ Tiền',
-  VERSION: '1.0.0', // đổi cùng lúc với VERSION trong sw.js khi cập nhật code
+  VERSION: '1.0.1', // đổi cùng lúc với VERSION trong sw.js khi cập nhật code
   STORAGE_PREFIX: 'sotien.v1.',
   CURRENCY: '₫',
 
@@ -286,12 +286,20 @@ const Sync = {
         signal: ctrl.signal,
         redirect: 'follow',
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
-      if (!json.ok) throw new Error(json.error === 'unauthorized' ? 'Sai mã bí mật (token)' : json.error || 'Lỗi server');
+      if (!res.ok) throw new Error(`Server trả về lỗi HTTP ${res.status}. Kiểm tra lại URL (phải là link /exec của bản triển khai).`);
+      const text = await res.text();
+      let json;
+      try { json = JSON.parse(text); } catch {
+        throw new Error('Server trả về trang web thay vì dữ liệu. Thường do mục "Người có quyền truy cập" chưa đặt là "Bất kỳ ai", hoặc "Thực thi dưới tên" chưa đặt là "Tôi".');
+      }
+      if (!json.ok) {
+        if (json.error === 'unauthorized') throw new Error('Sai TOKEN. Nếu bạn đã sửa TOKEN sau khi triển khai, phải tạo phiên bản mới: Triển khai → Quản lý triển khai → ✏️ → Phiên bản: Phiên bản mới → Triển khai.');
+        throw new Error(json.error || 'Lỗi server');
+      }
       return json;
     } catch (e) {
-      if (e.name === 'AbortError') throw new Error('Hết thời gian chờ');
+      if (e.name === 'AbortError') throw new Error('Hết thời gian chờ server phản hồi.');
+      if (e instanceof TypeError) throw new Error('Không gọi được server. Thường do mục "Người có quyền truy cập" chưa đặt là "Bất kỳ ai" (không phải "Bất kỳ ai có tài khoản Google"), hoặc URL không phải link /exec.');
       throw e;
     } finally {
       clearTimeout(t);
@@ -426,7 +434,7 @@ const Toast = {
     el.innerHTML = `${icon(kind === 'err' ? 'alert' : 'check')}<span>${esc(msg)}</span>`;
     wrap.appendChild(el);
     requestAnimationFrame(() => el.classList.add('show'));
-    setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); }, 2400);
+    setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 300); }, kind === 'err' ? 6000 : 2400);
   },
 };
 
@@ -942,6 +950,7 @@ const Views = {
               <input name="apiUrl" value="${esc(DB.meta.apiUrl)}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false"></label>
             <label class="field"><span class="field-label">Mã bí mật (TOKEN trong Code.gs)</span>
               <input name="token" type="password" value="${esc(DB.meta.token)}" autocomplete="off"></label>
+            <div id="conn-result" class="conn-result"></div>
             <div class="row-btns">
               <button type="button" class="btn btn-ghost" data-act="testConn">Kiểm tra kết nối</button>
               <button class="btn btn-primary">Lưu & đồng bộ</button>
@@ -1342,14 +1351,19 @@ const Actions = {
   async testConn() {
     const f = $('form[data-form="settings"]');
     const url = f.apiUrl.value.trim(), token = f.token.value.trim();
-    if (!url) return Toast.show('Nhập URL Web App', 'err');
+    const out = $('#conn-result');
+    const show = (ok, msg) => { out.className = `conn-result ${ok ? 'ok' : 'err'}`; out.innerHTML = `${icon(ok ? 'check' : 'alert')}<span>${esc(msg)}</span>`; };
+    if (!url) return show(false, 'Chưa nhập URL Web App.');
+    if (!/^https:\/\/script\.google\.com\/.+\/exec\/?(\?.*)?$/.test(url)) return show(false, 'URL phải có dạng https://script.google.com/macros/s/…/exec (không dùng link /dev hoặc link trình soạn thảo).');
+    if (!token) return show(false, 'Chưa nhập TOKEN.');
     const old = { ...DB.meta };
     DB.meta.apiUrl = url; DB.meta.token = token;
+    out.className = 'conn-result'; out.textContent = 'Đang kiểm tra…';
     try {
       await Sync.request({ token, since: Date.now(), ops: [] });
-      Toast.show('Kết nối OK');
+      show(true, 'Kết nối thành công. Bấm “Lưu & đồng bộ” để bắt đầu dùng.');
     } catch (e) {
-      Toast.show(`Không kết nối được: ${e.message}`, 'err');
+      show(false, e.message);
     } finally {
       DB.meta.apiUrl = old.apiUrl; DB.meta.token = old.token;
     }

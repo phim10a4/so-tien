@@ -1,6 +1,6 @@
 /* Service worker: cache giao diện để mở app khi không có mạng.
  * Khi sửa code: tăng VERSION (cùng giá trị với CONFIG.VERSION trong app.js). */
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const CACHE = 'sotien-' + VERSION;
 const ASSETS = [
   './', './index.html', './app.js', './styles.css', './manifest.webmanifest',

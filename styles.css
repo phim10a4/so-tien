@@ -372,3 +372,10 @@ details.fold[open] > summary::after { content: ' ▴'; }
 @media (min-width: 600px) {
   .tabbar { left: 50%; transform: translateX(-50%); max-width: var(--maxw); border-radius: 20px 20px 0 0; border: 1px solid var(--line); }
 }
+
+.conn-result { font-size: 13px; line-height: 1.45; display: flex; gap: 8px; align-items: flex-start; }
+.conn-result:empty { display: none; }
+.conn-result .ic { width: 18px; height: 18px; flex: none; margin-top: 1px; }
+.conn-result.ok, .conn-result.err { padding: 10px 12px; border-radius: 10px; }
+.conn-result.ok { background: #ECFDF5; color: #065F46; }
+.conn-result.err { background: #FFF1F2; color: #9F1239; }
