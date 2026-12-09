@@ -7,7 +7,7 @@
 /* ============================ CONFIG ============================ */
 const CONFIG = {
   APP_NAME: 'Sổ Tiền',
-  VERSION: '1.1.2', // đổi cùng lúc với VERSION trong sw.js khi cập nhật code
+  VERSION: '1.1.3', // đổi cùng lúc với VERSION trong sw.js khi cập nhật code
   STORAGE_PREFIX: 'sotien.v1.',
   CURRENCY: 'đ',
   NUMBER_LOCALE: 'en-US', // 1,140,880đ như app cũ
@@ -18,7 +18,9 @@ const CONFIG = {
   DEFAULT_SHARED_EXPENSE: true, // khoản chi mặc định là "Chung"
 
   DEFAULT_VIEW_FILTER: 'shared', // Lịch & Báo cáo mặc định xem: 'shared' | 'personal' | 'all'
-  AMOUNT_MAX_DIGITS: 12, // bàn phím số: tối đa 12 chữ số
+  AMOUNT_MAX_DIGITS: 12,
+  AMOUNT_SUGGEST_MULTIPLIERS: [1e3, 1e4, 1e5], // gõ 14 → gợi ý 14,000 · 140,000 · 1,400,000
+  AMOUNT_SUGGEST_BELOW: 1000, // chỉ gợi ý khi số đang gõ nhỏ hơn số này // bàn phím số: tối đa 12 chữ số
   SUGGEST_MIN_CHARS: 1, // gõ bao nhiêu ký tự thì hiện gợi ý ghi chú
   SUGGEST_MAX: 5,
   RECONCILE_REMIND_DAYS: 7, // nhắc đối chiếu khi quá số ngày này
@@ -1654,6 +1656,15 @@ const Actions = {
 
   // --- Bàn phím số ---
   kpKey(el) { Keypad.press(el.dataset.v); },
+  kpPick(el) {
+    const input = $('#e-amt');
+    if (!input || !App.state.entry) return;
+    App.state.entry.amount = NF.format(Number(el.dataset.v));
+    input.value = App.state.entry.amount;
+    Keypad.update();
+    input.blur();
+    Keypad.hide();
+  },
   kpDone() { $('#e-amt')?.blur(); Keypad.hide(); },
 
   openSearch() { App.state.search = ''; App.render(); setTimeout(() => $('#search-input')?.focus(), 50); },
@@ -1948,7 +1959,7 @@ const Keypad = {
     el.className = 'kp';
     el.hidden = true;
     el.innerHTML = `
-      <div class="kbar"><span class="kval" id="kp-val"></span><button type="button" class="kdone" data-act="kpDone">Xong</button></div>
+      <div class="kbar"><div class="kval" id="kp-val"></div><button type="button" class="kdone" data-act="kpDone">Xong</button></div>
       <div class="keys">
         ${['7', '8', '9'].map((k) => `<button type="button" class="k" data-act="kpKey" data-v="${k}">${k}</button>`).join('')}
         <button type="button" class="k k-del" data-act="kpKey" data-v="del" aria-label="Xoá 1 số">${icon('backspace')}</button>
@@ -1984,7 +1995,14 @@ const Keypad = {
   update() {
     const v = $('#kp-val');
     const n = parseAmount(App.state.entry?.amount || '');
-    if (v) v.innerHTML = n > 0 ? `${App.state.entry.type === 'income' ? 'Tiền thu' : 'Tiền chi'}: <b>${money(n)}</b>` : 'Nhập số tiền';
+    if (!v) return;
+    if (n > 0 && n < CONFIG.AMOUNT_SUGGEST_BELOW) {
+      v.innerHTML = CONFIG.AMOUNT_SUGGEST_MULTIPLIERS.map((m) => n * m)
+        .filter((x) => String(x).length <= CONFIG.AMOUNT_MAX_DIGITS)
+        .map((x) => `<button type="button" class="ksug" data-act="kpPick" data-v="${x}">${NF.format(x)}</button>`).join('');
+    } else {
+      v.innerHTML = n > 0 ? `${App.state.entry.type === 'income' ? 'Tiền thu' : 'Tiền chi'}: <b>${money(n)}</b>` : '<span class="muted">Gõ số rồi chọn gợi ý</span>';
+    }
   },
   press(key) {
     const input = $('#e-amt');
