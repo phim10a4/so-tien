@@ -155,7 +155,8 @@ function fromCell_(type, v) {
   if (type === 'n') return Number(v) || 0;
   if (type === 'b') return v === true || v === 'TRUE' || v === 'true';
   if (v instanceof Date) return Utilities.formatDate(v, CONFIG.TIMEZONE, 'yyyy-MM-dd');
-  return v === null || v === undefined ? '' : String(v);
+  const s = v === null || v === undefined ? '' : String(v);
+  return /^'[=+\-@]/.test(s) ? s.slice(1) : s;
 }
 
 function sync_(table, rows, since, now) {
@@ -190,7 +191,13 @@ function sync_(table, rows, since, now) {
       types.forEach(function (t, j) {
         if (t === 's' || t === 'd') sh.getRange(2, j + 1, data.length, 1).setNumberFormat('@');
       });
-      sh.getRange(2, 1, data.length, cols.length).setValues(data);
+      // Chữ bắt đầu bằng = + - @ có thể bị Sheet hiểu là công thức: thêm ' để giữ nguyên chữ
+      const safe = data.map(function (r) {
+        return r.map(function (v, j) {
+          return types[j] === 's' && typeof v === 'string' && /^[=+\-@]/.test(v) ? "'" + v : v;
+        });
+      });
+      sh.getRange(2, 1, data.length, cols.length).setValues(safe);
     }
   }
 

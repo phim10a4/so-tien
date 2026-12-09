@@ -7,7 +7,7 @@
 /* ============================ CONFIG ============================ */
 const CONFIG = {
   APP_NAME: 'Sổ Tiền',
-  VERSION: '1.1.3', // đổi cùng lúc với VERSION trong sw.js khi cập nhật code
+  VERSION: '1.1.4', // đổi cùng lúc với VERSION trong sw.js khi cập nhật code
   STORAGE_PREFIX: 'sotien.v1.',
   CURRENCY: 'đ',
   NUMBER_LOCALE: 'en-US', // 1,140,880đ như app cũ
@@ -235,6 +235,17 @@ const DB = {
     if (r) this.put(t, { ...r, deleted: true });
   },
   pendingCount() { return Object.keys(this.outbox).length; },
+  /** Nhiều tab/cửa sổ cùng mở: tab khác vừa lưu → đọc lại để không ghi đè mất dữ liệu của nhau */
+  watchOtherTabs() {
+    window.addEventListener('storage', (e) => {
+      if (!e.key || !e.key.startsWith(CONFIG.STORAGE_PREFIX)) return;
+      this.load();
+      App.refresh();
+      Sync.updateState();
+    });
+    // Xin trình duyệt giữ dữ liệu lâu dài (không tự xoá khi máy thiếu bộ nhớ)
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  },
   normalize(t, row) {
     const types = FIELD_TYPES[t] || {};
     const r = { ...row, updatedAt: Number(row.updatedAt) || 0, deleted: row.deleted === true || row.deleted === 'TRUE' };
@@ -350,12 +361,17 @@ const Sync = {
         if (!json.changes || !(op.table in json.changes)) return;
         if (DB.outbox[k] && DB.outbox[k].row.updatedAt === op.row.updatedAt) delete DB.outbox[k];
       });
+      const missing = [...new Set(ops.map((op) => op.table))].filter((t) => json.changes && !(t in json.changes));
       const changed = DB.merge(json.changes);
       DB.meta.lastSync = json.serverTime;
       DB.meta.lastSyncAt = Date.now();
       DB.save();
       this.state = 'ok';
       this.error = '';
+      if (missing.length) {
+        this.state = 'error';
+        this.error = 'Google Sheet đang dùng Code.gs cũ nên chưa lưu được Danh mục. Dán Code.gs mới vào Apps Script rồi tạo phiên bản triển khai mới (Quản lý triển khai → ✏️ → Phiên bản mới).';
+      }
       if (changed) App.refresh();
     } catch (e) {
       this.state = 'error';
@@ -363,6 +379,7 @@ const Sync = {
     } finally {
       this.running = false;
       if (this.state === 'ok') this.state = 'idle';
+      if (this.state === 'error' && this.error !== this.lastShownError && !document.hidden) { this.lastShownError = this.error; Toast.show(this.error, 'err'); }
       this.updateState();
       if (this.again) { this.again = false; this.schedule(300); }
     }
@@ -500,17 +517,25 @@ const Toast = {
   },
 };
 
+/** Bảng trượt / bàn phím mở → thêm 1 mục lịch sử để nút Back của điện thoại đóng nó */
+const Overlay = {
+  push() { if (!(history.state && history.state.overlay)) history.pushState({ overlay: 1 }, ''); },
+  pop() { if (history.state && history.state.overlay) history.back(); },
+};
+
 const Sheet = {
   open(html) {
     const root = $('#sheet');
+    if (!root.classList.contains('open')) Overlay.push();
     root.innerHTML = `<div class="sheet-backdrop" data-act="closeSheet"></div><div class="sheet-panel" role="dialog" aria-modal="true"><div class="sheet-grip"></div><div class="sheet-body">${html}</div></div>`;
     root.classList.add('open');
     document.body.classList.add('no-scroll');
     requestAnimationFrame(() => root.classList.add('show'));
   },
   replace(html) { const b = $('#sheet .sheet-body'); if (b) b.innerHTML = html; },
-  close() {
+  close(fromBack = false) {
     const root = $('#sheet');
+    if (root.classList.contains('open') && !fromBack) Overlay.pop();
     root.classList.remove('show');
     document.body.classList.remove('no-scroll');
     setTimeout(() => { if (!root.classList.contains('show')) { root.classList.remove('open'); root.innerHTML = ''; } }, 250);
@@ -667,7 +692,8 @@ function entryDefaults(type, keep = {}) {
   const category = keep.category && cats.some((c) => c.id === keep.category) ? keep.category : (cats[0] || {}).id;
   return {
     type: kind,
-    date: keep.date || todayStr(),
+    date: keep.date && !keep.dateAuto ? keep.date : todayStr(),
+    dateAuto: keep.date ? !!keep.dateAuto : true, // true = tự theo ngày hôm nay (qua ngày mới tự đổi)
     note: keep.note || '',
     amount: keep.amount || '',
     category,
@@ -707,6 +733,7 @@ const Views = {
     if (!App.state.entry) App.state.entry = entryDefaults('expense');
     const e = App.state.entry;
     if (!DB.get('accounts', e.accountId)) e.accountId = defaultAccountId();
+    if (e.dateAuto && e.date !== todayStr()) e.date = todayStr(); // để app qua đêm vẫn nhập đúng ngày
     const accs = Calc.accounts();
     const isExp = e.type === 'expense';
     const cats = Cats.list(isExp ? 'expense' : 'income');
@@ -1489,7 +1516,7 @@ const Forms = {
       settleMonth: e.type === 'income' && e.category === CONFIG.SETTLE_CATEGORY ? monthOf(e.date) : '',
     };
     // Về mặc định (VCB, Chung) — giữ ngày & danh mục để nhập liên tiếp
-    App.state.entry = entryDefaults(e.type, { date: e.date, category: e.category });
+    App.state.entry = entryDefaults(e.type, { date: e.date, dateAuto: e.dateAuto, category: e.category });
     const row = DB.put('tx', tx);
     const label = row.note ? `“${row.note}”` : catById(row.category).name;
     Toast.show(`Đã lưu ${label} ${money(e.type === 'expense' ? -amount : amount, { sign: true })}`, 'ok', {
@@ -1615,10 +1642,10 @@ const Actions = {
   entryType(el) {
     const e = App.state.entry;
     if (e.type === el.dataset.type) return;
-    App.state.entry = entryDefaults(el.dataset.type, { date: e.date, note: e.note, amount: e.amount });
+    App.state.entry = entryDefaults(el.dataset.type, { date: e.date, dateAuto: e.dateAuto, note: e.note, amount: e.amount });
     App.render();
   },
-  entryDay(el) { App.state.entry.date = shiftDate(App.state.entry.date, Number(el.dataset.k)); App.render(); },
+  entryDay(el) { const e = App.state.entry; e.date = shiftDate(e.date, Number(el.dataset.k)); e.dateAuto = e.date === todayStr(); App.render(); },
   entryAcc(el) { App.state.entry.accountId = el.dataset.id; App.render(); },
   entryShared(el) { App.state.entry.shared = el.dataset.v === '1'; App.render(); },
   entryCat(el) {
@@ -1977,6 +2004,7 @@ const Keypad = {
     const kp = $('#kp');
     if (!kp || !kp.hidden) return;
     kp.hidden = false;
+    Overlay.push();
     document.body.classList.add('kp-open');
     this.update();
     const box = $('#e-amt')?.closest('.erow');
@@ -1986,10 +2014,11 @@ const Keypad = {
       if (r.bottom > limit) window.scrollBy({ top: r.bottom - limit, behavior: 'smooth' });
     }
   },
-  hide() {
+  hide(fromBack = false) {
     const kp = $('#kp');
     if (!kp || kp.hidden) return;
     kp.hidden = true;
+    if (!fromBack) Overlay.pop();
     document.body.classList.remove('kp-open');
   },
   update() {
@@ -2042,6 +2071,7 @@ const App = {
 
   init() {
     DB.load();
+    DB.watchOtherTabs();
     this.renderTabs();
     Keypad.mount();
     window.addEventListener('hashchange', () => this.go());
@@ -2071,6 +2101,19 @@ const App = {
     this.go();
     Sync.start();
     this.registerSW();
+    // Quay lại app (qua ngày mới): cập nhật ngày, tháng đang xem
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;
+      const m = thisMonth();
+      if (this.seenMonth !== m) { this.state.lichMonth = m; this.state.bcMonth = m; this.state.sharedMonth = m; this.state.bcYear = m.slice(0, 4); this.seenMonth = m; }
+      this.refresh();
+    });
+    this.seenMonth = thisMonth();
+    // Nút Back của điện thoại: đóng bảng/bàn phím trước, không thoát màn hình
+    window.addEventListener('popstate', () => {
+      if ($('#sheet').classList.contains('open')) Sheet.close(true);
+      else if (!$('#kp').hidden) { $('#e-amt')?.blur(); Keypad.hide(true); }
+    });
   },
 
   go() {
@@ -2078,8 +2121,8 @@ const App = {
     const [name, arg] = h.split('/');
     this.route = { name: Views[name] && name !== 'search' ? name : CONFIG.DEFAULT_ROUTE, arg: arg ? decodeURIComponent(arg) : null };
     if (this.route.name !== 'lich') this.state.search = null;
-    Keypad.hide();
-    Sheet.close();
+    Keypad.hide(true); // đổi màn hình: không lùi lịch sử
+    Sheet.close(true);
     this.render();
     window.scrollTo(0, 0);
   },
@@ -2191,7 +2234,7 @@ const App = {
 
   onChange(e) {
     const t = e.target;
-    if (t.dataset.entry === 'date' && t.value) { this.state.entry.date = t.value; this.render(); }
+    if (t.dataset.entry === 'date' && t.value) { this.state.entry.date = t.value; this.state.entry.dateAuto = t.value === todayStr(); this.render(); }
     if (t.dataset.change === 'lichPick' && t.value) { this.state.lichMonth = t.value; this.state.lichDay = null; this.refresh(); }
     if (t.dataset.change === 'lichFilter') { this.state.lichFilter = t.value; this.refresh(); }
     if (t.dataset.change === 'bcFilter') { this.state.bcFilter = t.value; this.refresh(); }
