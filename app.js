@@ -7,7 +7,7 @@
 /* ============================ CONFIG ============================ */
 const CONFIG = {
   APP_NAME: 'Sổ Tiền',
-  VERSION: '1.0.1', // đổi cùng lúc với VERSION trong sw.js khi cập nhật code
+  VERSION: '1.0.2', // đổi cùng lúc với VERSION trong sw.js khi cập nhật code
   STORAGE_PREFIX: 'sotien.v1.',
   CURRENCY: '₫',
 
@@ -1588,11 +1588,16 @@ const App = {
 
   registerSW() {
     if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+      // Kiểm tra bản mới mỗi khi mở lại app
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => {});
     let had = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (had) Toast.show('Đã cập nhật phiên bản mới — mở lại app để áp dụng');
-      had = true;
+      if (!had) { had = true; return; }
+      // Có bản mới: tự tải lại nếu không đang nhập dở form
+      if (!$('#sheet').classList.contains('open')) location.reload();
+      else Toast.show('Đã có phiên bản mới — đóng mở lại app để áp dụng');
     });
   },
 };
