@@ -7,7 +7,7 @@
 /* ============================ CONFIG ============================ */
 const CONFIG = {
   APP_NAME: 'Sổ Tiền',
-  VERSION: '1.1.0', // đổi cùng lúc với VERSION trong sw.js khi cập nhật code
+  VERSION: '1.1.1', // đổi cùng lúc với VERSION trong sw.js khi cập nhật code
   STORAGE_PREFIX: 'sotien.v1.',
   CURRENCY: 'đ',
   NUMBER_LOCALE: 'en-US', // 1,140,880đ như app cũ
@@ -17,6 +17,7 @@ const CONFIG = {
   DEFAULT_ACCOUNT_NAME: 'VCB',
   DEFAULT_SHARED_EXPENSE: true, // khoản chi mặc định là "Chung"
 
+  AMOUNT_MAX_DIGITS: 12, // bàn phím số: tối đa 12 chữ số
   SUGGEST_MIN_CHARS: 1, // gõ bao nhiêu ký tự thì hiện gợi ý ghi chú
   SUGGEST_MAX: 5,
   RECONCILE_REMIND_DAYS: 7, // nhắc đối chiếu khi quá số ngày này
@@ -107,6 +108,8 @@ const ICONS = {
   pie: '<path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/>',
+  filter: '<path d="M3 5h18l-7 8.5V19l-4 2v-7.5z"/>',
+  backspace: '<path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1zM12 9l6 6M18 9l-6 6"/>',
   more: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
 };
 const icon = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ICONS.dots}</svg>`;
@@ -726,7 +729,7 @@ const Views = {
           </div>
           <div class="erow">
             <label class="elabel" for="e-amt">${isExp ? 'Tiền chi' : 'Tiền thu'}</label>
-            <div class="ebox money-box"><input id="e-amt" value="${esc(e.amount)}" inputmode="numeric" placeholder="0" data-entry="amount" autocomplete="off" enterkeyhint="done"><span>${CONFIG.CURRENCY}</span></div>
+            <div class="ebox money-box"><input id="e-amt" value="${esc(e.amount)}" inputmode="none" placeholder="0" data-entry="amount" autocomplete="off" enterkeyhint="done"><span>${CONFIG.CURRENCY}</span></div>
           </div>
           <div class="erow">
             <span class="elabel">${isExp ? 'Từ' : 'Vào'}</span>
@@ -788,11 +791,18 @@ const Views = {
       .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.updatedAt || 0) - (a.updatedAt || 0));
     return {
       title: 'Lịch',
-      action: `<button class="icon-btn" data-act="openSearch" aria-label="Tìm kiếm">${icon('search')}</button>`,
+      action: `<label class="icon-btn filter-btn ${st.lichFilter !== 'all' ? 'active' : ''}" aria-label="Lọc">${icon('filter')}
+          <select data-change="lichFilter">
+            <option value="all" ${st.lichFilter === 'all' ? 'selected' : ''}>Tất cả</option>
+            <option value="shared" ${st.lichFilter === 'shared' ? 'selected' : ''}>Chỉ khoản chung</option>
+            <option value="personal" ${st.lichFilter === 'personal' ? 'selected' : ''}>Chỉ khoản riêng</option>
+          </select></label>
+        <button class="icon-btn" data-act="openSearch" aria-label="Tìm kiếm">${icon('search')}</button>`,
       html: `
-        ${periodBar(`${pad(mo)}/${y} <span>(01/${pad(mo)} - ${dim}/${pad(mo)})</span>`, 'lichMonth', filterSelect('lichFilter', st.lichFilter))}
+        ${periodBar(`${pad(mo)}/${y} <span>(01/${pad(mo)} - ${dim}/${pad(mo)})</span><label class="mpick">${icon('calendar')}<input type="month" value="${m}" data-change="lichPick" aria-label="Chọn tháng"></label>`, 'lichMonth')}
+        ${st.lichFilter !== 'all' ? `<div class="day-filter">Đang lọc: ${st.lichFilter === 'shared' ? 'chỉ khoản chung' : 'chỉ khoản riêng'} <button data-act="clearLichFilter">Bỏ lọc ${icon('x')}</button></div>` : ''}
         <div class="cal">
-          <div class="ch">${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((x) => `<div>${x}</div>`).join('')}</div>
+          <div class="ch">${['Th 2', 'Th 3', 'Th 4', 'Th 5', 'Th 6', 'Th 7', 'CN'].map((x) => `<div>${x}</div>`).join('')}</div>
           <div class="cg">${cells}</div>
         </div>
         <div class="sum">
@@ -1638,6 +1648,12 @@ const Actions = {
   // --- Lịch ---
   lichMonth(el) { App.state.lichMonth = shiftMonth(App.state.lichMonth, Number(el.dataset.k)); App.state.lichDay = null; App.refresh(); },
   pickDay(el) { App.state.lichDay = App.state.lichDay === el.dataset.d ? null : el.dataset.d; App.refresh(); },
+  clearLichFilter() { App.state.lichFilter = 'all'; App.refresh(); },
+
+  // --- Bàn phím số ---
+  kpKey(el) { Keypad.press(el.dataset.v); },
+  kpDone() { $('#e-amt')?.blur(); Keypad.hide(); },
+
   openSearch() { App.state.search = ''; App.render(); setTimeout(() => $('#search-input')?.focus(), 50); },
   closeSearch() { App.state.search = null; App.render(); },
 
@@ -1922,6 +1938,68 @@ function openGoldForm(g) {
   updateAmountPreview($('#sheet [data-amount]'));
 }
 
+/* ============================ Bàn phím số (ô Tiền chi) ============================ */
+const Keypad = {
+  mount() {
+    const el = document.createElement('div');
+    el.id = 'kp';
+    el.className = 'kp';
+    el.hidden = true;
+    el.innerHTML = `
+      <div class="kbar"><span class="kval" id="kp-val"></span><button type="button" class="kdone" data-act="kpDone">Xong</button></div>
+      <div class="keys">
+        ${['7', '8', '9'].map((k) => `<button type="button" class="k" data-act="kpKey" data-v="${k}">${k}</button>`).join('')}
+        <button type="button" class="k k-del" data-act="kpKey" data-v="del" aria-label="Xoá 1 số">${icon('backspace')}</button>
+        ${['4', '5', '6'].map((k) => `<button type="button" class="k" data-act="kpKey" data-v="${k}">${k}</button>`).join('')}
+        <button type="button" class="k k-ac" data-act="kpKey" data-v="clear">AC</button>
+        ${['1', '2', '3'].map((k) => `<button type="button" class="k" data-act="kpKey" data-v="${k}">${k}</button>`).join('')}
+        <button type="button" class="k k-ok" data-act="kpDone">OK</button>
+        <button type="button" class="k" data-act="kpKey" data-v="0">0</button>
+        <button type="button" class="k k-z" data-act="kpKey" data-v="000">000</button>
+        <button type="button" class="k k-z" data-act="kpKey" data-v="00">00</button>
+      </div>`;
+    document.body.appendChild(el);
+  },
+  show() {
+    const kp = $('#kp');
+    if (!kp || !kp.hidden) return;
+    kp.hidden = false;
+    document.body.classList.add('kp-open');
+    this.update();
+    const box = $('#e-amt')?.closest('.erow');
+    if (box) {
+      const r = box.getBoundingClientRect();
+      const limit = window.innerHeight - kp.offsetHeight - 12;
+      if (r.bottom > limit) window.scrollBy({ top: r.bottom - limit, behavior: 'smooth' });
+    }
+  },
+  hide() {
+    const kp = $('#kp');
+    if (!kp || kp.hidden) return;
+    kp.hidden = true;
+    document.body.classList.remove('kp-open');
+  },
+  update() {
+    const v = $('#kp-val');
+    const n = parseAmount(App.state.entry?.amount || '');
+    if (v) v.innerHTML = n > 0 ? `${App.state.entry.type === 'income' ? 'Tiền thu' : 'Tiền chi'}: <b>${money(n)}</b>` : 'Nhập số tiền';
+  },
+  press(key) {
+    const input = $('#e-amt');
+    if (!input || !App.state.entry) return;
+    let digits = String(App.state.entry.amount || '').replace(/\D/g, '');
+    if (key === 'del') digits = digits.slice(0, -1);
+    else if (key === 'clear') digits = '';
+    else if (digits || key.replace(/0/g, '')) digits = (digits + key).slice(0, CONFIG.AMOUNT_MAX_DIGITS);
+    digits = digits.replace(/^0+(?=\d)/, '');
+    if (navigator.vibrate) { try { navigator.vibrate(8); } catch { /* bỏ qua */ } }
+    const val = digits && Number(digits) ? NF.format(Number(digits)) : '';
+    App.state.entry.amount = val;
+    input.value = val;
+    this.update();
+  },
+};
+
 /* ============================ App shell ============================ */
 const TABS = [
   { route: 'nhap', label: 'Nhập vào', icon: 'edit' },
@@ -1945,6 +2023,7 @@ const App = {
   init() {
     DB.load();
     this.renderTabs();
+    Keypad.mount();
     window.addEventListener('hashchange', () => this.go());
     document.addEventListener('click', (e) => this.onClick(e));
     document.addEventListener('submit', (e) => {
@@ -1955,10 +2034,16 @@ const App = {
     });
     document.addEventListener('input', (e) => this.onInput(e));
     document.addEventListener('change', (e) => this.onChange(e));
-    document.addEventListener('focusin', (e) => { if (e.target.id === 'e-note') renderSuggestions(); });
-    document.addEventListener('focusout', (e) => { if (e.target.id === 'e-note') setTimeout(renderSuggestions, 150); });
+    document.addEventListener('focusin', (e) => {
+      if (e.target.id === 'e-note') renderSuggestions();
+      if (e.target.id === 'e-amt') Keypad.show();
+    });
+    document.addEventListener('focusout', (e) => {
+      if (e.target.id === 'e-note') setTimeout(renderSuggestions, 150);
+      if (e.target.id === 'e-amt') setTimeout(() => { if (document.activeElement?.id !== 'e-amt') Keypad.hide(); }, 120);
+    });
     // Bấm vào gợi ý không làm mất focus ô ghi chú
-    document.addEventListener('pointerdown', (e) => { if (e.target.closest('#sugg')) e.preventDefault(); });
+    document.addEventListener('pointerdown', (e) => { if (e.target.closest('#sugg') || e.target.closest('#kp')) e.preventDefault(); });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && $('#sheet').classList.contains('open')) Sheet.close();
       if (e.key === 'Enter' && e.target.id === 'e-note') { e.preventDefault(); $('#sugg').hidden = true; $('#e-amt')?.focus(); }
@@ -1973,6 +2058,7 @@ const App = {
     const [name, arg] = h.split('/');
     this.route = { name: Views[name] && name !== 'search' ? name : CONFIG.DEFAULT_ROUTE, arg: arg ? decodeURIComponent(arg) : null };
     if (this.route.name !== 'lich') this.state.search = null;
+    Keypad.hide();
     Sheet.close();
     this.render();
     window.scrollTo(0, 0);
@@ -2066,6 +2152,7 @@ const App = {
         try { t.setSelectionRange(pos, pos); } catch { /* bỏ qua */ }
       }
       this.state.entry.amount = t.value;
+      Keypad.update();
     }
     if (t.matches('[data-search]')) {
       this.state.search = t.value;
@@ -2085,6 +2172,7 @@ const App = {
   onChange(e) {
     const t = e.target;
     if (t.dataset.entry === 'date' && t.value) { this.state.entry.date = t.value; this.render(); }
+    if (t.dataset.change === 'lichPick' && t.value) { this.state.lichMonth = t.value; this.state.lichDay = null; this.refresh(); }
     if (t.dataset.change === 'lichFilter') { this.state.lichFilter = t.value; this.refresh(); }
     if (t.dataset.change === 'bcFilter') { this.state.bcFilter = t.value; this.refresh(); }
     if (t.matches('[data-act-change="catPick"]')) {

@@ -2,7 +2,7 @@
  * Có mạng  → luôn lấy bản mới nhất từ server (chờ tối đa NETWORK_TIMEOUT_MS), đồng thời cập nhật cache.
  * Mất mạng → dùng bản trong cache.
  * Khi sửa code: tăng VERSION (cùng giá trị với CONFIG.VERSION trong app.js). */
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const CACHE = 'sotien-' + VERSION;
 const NETWORK_TIMEOUT_MS = 4000;
 const ASSETS = [
